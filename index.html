@@ -1081,5 +1081,72 @@ lucide-react/dist/esm/lucide-react.mjs:
    *)
 */
 </script>
+  
+<script>
+/* ===== Sincronización con Supabase (REEMPLAZA estos dos valores) ===== */
+(function () {
+  var SUPABASE_URL = "https://qkxpfarnqcfwzrhojgaf.supabase.co";
+  var SUPABASE_KEY = "sb_publishable_7pSfEEkc5GY6CGdoSrY3zQ_jZVPEhF0";
+  var TABLE = "app_state";
+  var KEYS = [
+    "sercloz_servicios_v1",
+    "sercloz_cursos_v1",
+    "sercloz_inventario_v1",
+    "sercloz_cotizaciones_v1"
+  ];
+
+  var configured = SUPABASE_URL.indexOf("SERCLOZ") < 0;
+  var base = SUPABASE_URL + "/rest/v1/" + TABLE;
+  var headers = {
+    apikey: SUPABASE_KEY,
+    Authorization: "Bearer " + SUPABASE_KEY,
+    "Content-Type": "application/json"
+  };
+
+  /* Guardar en localStorage y se replica a Supabase */
+  var origSet = Storage.prototype.setItem;
+  var timers = {};
+  Storage.prototype.setItem = function (k, v) {
+    origSet.apply(this, arguments);
+    if (!configured || this !== window.localStorage || KEYS.indexOf(k) < 0) return;
+    clearTimeout(timers[k]);
+    timers[k] = setTimeout(function () {
+      var val;
+      try { val = JSON.parse(v); } catch (e) { return; }
+      fetch(base + "?on_conflict=key", {
+        method: "POST",
+        headers: Object.assign({ Prefer: "resolution=merge-duplicates,return=minimal" }, headers),
+        body: JSON.stringify({ key: k, value: val, updated_at: new Date().toISOString() })
+      }).then(function (r) {
+        if (!r.ok) r.text().then(function (t) { console.error("Supabase guardar:", r.status, t); });
+      }).catch(function (e) { console.error("Supabase guardar:", e); });
+    }, 600);
+  };
+
+  /* Cargar: datos de Supabase a localStorage y arranca la app */
+  var started = false;
+  function start() {
+    if (started) return;
+    started = true;
+    var s = document.createElement("script");
+    s.text = document.getElementById("app-bundle").textContent;
+    document.body.appendChild(s);
+  }
+
+  if (!configured) { start(); return; }
+
+  var timeout = setTimeout(start, 4000);
+  fetch(base + "?select=key,value&key=in.(" + KEYS.join(",") + ")", { headers: headers })
+    .then(function (r) { return r.ok ? r.json() : []; })
+    .then(function (rows) {
+      rows.forEach(function (row) {
+        origSet.call(window.localStorage, row.key, JSON.stringify(row.value));
+      });
+    })
+    .catch(function (e) { console.error("Supabase cargar:", e); })
+    .then(function () { clearTimeout(timeout); start(); });
+})();
+</script>
+
 </body>
 </html>
